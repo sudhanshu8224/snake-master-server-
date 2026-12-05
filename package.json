@@ -1,0 +1,19 @@
+{
+  "name": "snake-master-screen-share",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Consent-based Android screen sharing with a Chrome viewer and protected admin portal.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "start:hidden": "node start-local.js",
+    "configure:local": "node configure-local.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

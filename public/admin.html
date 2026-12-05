@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10172a">
+  <title>Snake Master · Admin</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body data-page="admin">
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="/">Snake Master</a>
+      <a class="quiet-link" href="/">Screen viewer</a>
+    </header>
+    <section id="login-panel" class="panel hero">
+      <p class="eyebrow">RESTRICTED ACCESS</p>
+      <h1>Admin portal</h1>
+      <p class="muted">Sign in to view registered devices and their active pairing codes.</p>
+      <form id="login-form" class="login-form">
+        <label for="admin-password">Admin password</label>
+        <div class="form-row">
+          <input id="admin-password" type="password" autocomplete="current-password" required>
+          <button type="submit">Sign in</button>
+        </div>
+      </form>
+      <p id="login-status" class="status" role="status"></p>
+    </section>
+    <section id="admin-panel" class="panel admin-panel" hidden>
+      <div class="screen-heading">
+        <div>
+          <p class="eyebrow">DEVICE MANAGEMENT</p>
+          <h1>Registered devices</h1>
+        </div>
+        <button id="logout-button" class="secondary-button" type="button">Sign out</button>
+      </div>
+      <p id="admin-status" class="status" role="status"></p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Device</th><th>Region</th><th>Registered</th><th>Last seen</th><th>Connection</th><th>Active pairing code</th><th>Controls</th></tr></thead>
+          <tbody id="device-rows"></tbody>
+        </table>
+      </div>
+      <section class="country-panel">
+        <h2>Country access restrictions</h2>
+        <p class="muted">Block a specific phone with its device control, or enter comma-separated ISO 3166-1 alpha-2 codes, such as <code>US, GB</code>, to block connections from those countries. Country restrictions require metadata from a trusted reverse proxy; if metadata is absent, device and viewer connections are denied while any country is blocked.</p>
+        <form id="country-form">
+          <label for="blocked-countries">Blocked country codes</label>
+          <div class="form-row">
+            <input id="blocked-countries" placeholder="US, GB">
+            <button type="submit">Save restrictions</button>
+          </div>
+        </form>
+      </section>
+    </section>
+    <footer>Pairing codes are short-lived and visible only after admin sign-in.</footer>
+  </main>
+</body>
+</html>

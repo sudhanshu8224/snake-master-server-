@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10172a">
+  <title>Snake Master · Screen viewer</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body data-page="viewer">
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="/">Snake Master</a>
+      <a class="quiet-link" href="/admin">Admin portal</a>
+    </header>
+    <section class="panel hero">
+      <p class="eyebrow">PRIVATE SCREEN SESSION</p>
+      <h1>View a phone screen</h1>
+      <p class="muted">Enter the six-digit code shown in Snake Master. Screen sharing starts only after the phone user grants Android's permission and taps Start.</p>
+      <form id="pair-form" class="pair-form">
+        <label for="pair-code">Pairing code</label>
+        <div class="form-row">
+          <input id="pair-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required>
+          <button type="submit">Connect</button>
+        </div>
+      </form>
+      <p id="viewer-status" class="status" role="status">Not connected</p>
+    </section>
+    <section class="panel screen-panel" aria-label="Phone screen">
+      <div class="screen-heading">
+        <h2 id="screen-title">Waiting for connection</h2>
+        <span id="stream-state" class="pill">Offline</span>
+      </div>
+      <div class="screen-frame">
+        <canvas id="screen-canvas" aria-label="Live phone screen"></canvas>
+        <p id="screen-placeholder">Your phone's screen will appear here after it is connected and sharing is approved.</p>
+      </div>
+    </section>
+    <footer>Use only with the phone owner's knowledge and permission. <span>Encrypted transport requires HTTPS/WSS deployment.</span></footer>
+  </main>
+</body>
+</html>
