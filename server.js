@@ -211,6 +211,7 @@ function createApp(options = {}) {
         pairingCodeExpiresAt: activeCode && activeCode.expiresAt > now ? activeCode.expiresAt : null,
         countryCode: device.countryCode || null,
         blocked: Boolean(device.blocked),
+        type: device.sourceType === "computer" ? "Computer" : "Android",
       };
     }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
@@ -288,6 +289,22 @@ function createApp(options = {}) {
           }
           return sendJson(res, 200, { blocked: device.blocked });
         }
+        const stopMatch = url.pathname.match(/^\/api\/admin\/devices\/([a-f0-9-]{36})\/stop-sharing$/);
+        if (req.method === "POST" && stopMatch) {
+          if (!sameOrigin(req)) return sendJson(res, 403, { error: "Request origin was rejected." });
+          const deviceId = stopMatch[1];
+          const deviceSocket = connectedDevices.get(deviceId);
+          if (!state.devices[deviceId] || !deviceSocket || deviceSocket.readyState !== WebSocket.OPEN) {
+            return sendJson(res, 404, { error: "That device is not connected." });
+          }
+          deviceSocket.send(JSON.stringify({ type: "admin_stop_sharing" }));
+          const viewer = viewers.get(deviceId);
+          if (viewer && viewer.readyState === WebSocket.OPEN) {
+            viewer.send(JSON.stringify({ type: "sharing_stopped" }));
+            viewer.close(1000, "Sharing stopped by admin.");
+          }
+          return sendJson(res, 200, { stopped: true });
+        }
         const codeMatch = url.pathname.match(/^\/api\/admin\/devices\/([a-f0-9-]{36})\/pairing-code$/);
         if (req.method === "POST" && codeMatch) {
           if (!sameOrigin(req)) return sendJson(res, 403, { error: "Request origin was rejected." });
@@ -300,9 +317,9 @@ function createApp(options = {}) {
         }
         return sendJson(res, 404, { error: "Admin endpoint not found." });
       }
-      if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/viewer")) {
-        return serveFile(res, "index.html");
-      }
+      if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/home")) return serveFile(res, "index.html");
+      if (req.method === "GET" && url.pathname === "/viewer") return serveFile(res, "viewer.html");
+      if (req.method === "GET" && url.pathname === "/share") return serveFile(res, "share.html");
       if (req.method === "GET" && url.pathname === "/admin") {
         return serveFile(res, "admin.html");
       }
@@ -378,7 +395,7 @@ function createApp(options = {}) {
         const message = JSON.parse(data.toString());
         if (!initialized) {
           initialized = true;
-          if (message.type === "device_register") {
+          if (message.type === "device_register" || message.type === "screen_register") {
             if (!rateAllowed(`device:${ip}`, 60)) {
               ws.close(1008, "Too many device registrations.");
               return;
@@ -401,6 +418,7 @@ function createApp(options = {}) {
             }
             const now = new Date().toISOString();
             const countryCode = countryForRequest(req);
+            const sourceType = message.type === "screen_register" ? "computer" : "android";
             if (!stored) {
               state.devices[message.deviceId] = {
                 name: message.name.trim(),
@@ -408,10 +426,12 @@ function createApp(options = {}) {
                 createdAt: now,
                 lastSeenAt: now,
                 countryCode,
+                sourceType,
               };
             } else {
               stored.name = message.name.trim();
               stored.lastSeenAt = now;
+              stored.sourceType = sourceType;
               if (countryCode) stored.countryCode = countryCode;
             }
             persistState();
@@ -445,7 +465,7 @@ function createApp(options = {}) {
             }
             const deviceSocket = connectedDevices.get(pairing.deviceId);
             if (!deviceSocket || deviceSocket.readyState !== WebSocket.OPEN) {
-              ws.send(JSON.stringify({ type: "error", message: "The phone is not connected." }));
+              ws.send(JSON.stringify({ type: "error", message: "The screen-sharing device is not connected." }));
               return;
             }
             role = "viewer";
