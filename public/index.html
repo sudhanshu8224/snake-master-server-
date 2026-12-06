@@ -16,8 +16,8 @@
     </header>
     <section class="panel hero">
       <p class="eyebrow">PRIVATE SCREEN SESSION</p>
-      <h1>View a phone screen</h1>
-      <p class="muted">Enter the six-digit code shown in Snake Master. Screen sharing starts only after the phone user grants Android's permission and taps Start.</p>
+      <h1>View a shared screen</h1>
+      <p class="muted">Enter the six-digit code shown on the phone or the laptop screen-sharing page. Sharing starts only after its owner approves it.</p>
       <form id="pair-form" class="pair-form">
         <label for="pair-code">Pairing code</label>
         <div class="form-row">
@@ -27,17 +27,32 @@
       </form>
       <p id="viewer-status" class="status" role="status">Not connected</p>
     </section>
-    <section class="panel screen-panel" aria-label="Phone screen">
+    <section class="panel hero share-panel">
+      <p class="eyebrow">SHARE THIS COMPUTER</p>
+      <h2>Share your laptop screen</h2>
+      <p class="muted">Open this page over HTTPS in a browser that supports screen capture. Choose what to share in the browser's prompt; you can stop sharing here or in the browser's sharing controls.</p>
+      <div class="form-row">
+        <button id="start-share" type="button">Choose screen and start sharing</button>
+        <button id="stop-share" class="secondary-button" type="button" hidden>Stop sharing</button>
+      </div>
+      <p id="sender-status" class="status" role="status">Screen sharing is off.</p>
+      <div id="sender-code-wrap" class="sender-code-wrap" hidden>
+        <span class="code-caption">ENTER THIS CODE ON THE VIEWER DEVICE</span>
+        <strong id="sender-code" class="code-cell"></strong>
+      </div>
+      <video id="sender-preview" class="sender-preview" muted autoplay playsinline hidden></video>
+    </section>
+    <section class="panel screen-panel" aria-label="Shared screen">
       <div class="screen-heading">
         <h2 id="screen-title">Waiting for connection</h2>
         <span id="stream-state" class="pill">Offline</span>
       </div>
       <div class="screen-frame">
         <canvas id="screen-canvas" aria-label="Live phone screen"></canvas>
-        <p id="screen-placeholder">Your phone's screen will appear here after it is connected and sharing is approved.</p>
+        <p id="screen-placeholder">A phone or laptop screen will appear here after it is connected and sharing is approved.</p>
       </div>
     </section>
-    <footer>Use only with the phone owner's knowledge and permission. <span>Encrypted transport requires HTTPS/WSS deployment.</span></footer>
+    <footer>Share only screens you are authorized to share. <span>Screen capture requires browser permission and HTTPS.</span></footer>
   </main>
 </body>
 </html>
