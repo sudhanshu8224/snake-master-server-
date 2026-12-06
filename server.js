@@ -317,7 +317,7 @@ function createApp(options = {}) {
         }
         return sendJson(res, 404, { error: "Admin endpoint not found." });
       }
-      if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/home")) return serveFile(res, "index.html");
+      if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/home")) return serveFile(res, "share.html");
       if (req.method === "GET" && url.pathname === "/viewer") return serveFile(res, "viewer.html");
       if (req.method === "GET" && url.pathname === "/share") return serveFile(res, "share.html");
       if (req.method === "GET" && url.pathname === "/admin") {
