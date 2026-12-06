@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10172a">
+  <title>Snake Master · Share laptop</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body data-page="share">
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="/">Snake Master</a>
+      <nav class="portal-nav">
+        <a class="quiet-link" href="/viewer">Enter code</a>
+        <a class="quiet-link" href="/admin">Admin</a>
+      </nav>
+    </header>
+    <section class="panel hero share-panel">
+      <p class="eyebrow">SHARE THIS COMPUTER</p>
+      <h1>Share your entire screen</h1>
+      <p class="muted">Choose “Entire Screen” in your browser’s permission picker. Browsers may also show window or tab options; those selections are rejected. A one-time code appears after your screen is approved.</p>
+      <div class="form-row">
+        <button id="start-share" type="button">Choose entire screen</button>
+        <button id="stop-share" class="secondary-button" type="button" hidden>Stop sharing</button>
+      </div>
+      <p id="sender-status" class="status" role="status">Screen sharing is off.</p>
+      <div id="sender-code-wrap" class="sender-code-wrap" hidden>
+        <span class="code-caption">ENTER THIS CODE ON THE VIEWER DEVICE</span>
+        <strong id="sender-code" class="code-cell"></strong>
+      </div>
+      <video id="sender-preview" class="sender-preview" muted autoplay playsinline hidden></video>
+    </section>
+    <footer>Screen sharing requires HTTPS and your explicit browser permission. Stop sharing here or in the browser controls.</footer>
+  </main>
+</body>
+</html>

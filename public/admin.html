@@ -12,12 +12,15 @@
   <main class="shell">
     <header class="topbar">
       <a class="brand" href="/">Snake Master</a>
-      <a class="quiet-link" href="/">Screen viewer</a>
+      <nav class="portal-nav">
+        <a class="quiet-link" href="/share">Share laptop</a>
+        <a class="quiet-link" href="/viewer">Screen viewer</a>
+      </nav>
     </header>
     <section id="login-panel" class="panel hero">
       <p class="eyebrow">RESTRICTED ACCESS</p>
       <h1>Admin portal</h1>
-      <p class="muted">Sign in to view registered devices and their active pairing codes.</p>
+      <p class="muted">Sign in to review device activity, pairing codes, and access controls.</p>
       <form id="login-form" class="login-form">
         <label for="admin-password">Admin password</label>
         <div class="form-row">
@@ -38,7 +41,7 @@
       <p id="admin-status" class="status" role="status"></p>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Device</th><th>Region</th><th>Registered</th><th>Last seen</th><th>Connection</th><th>Active pairing code</th><th>Controls</th></tr></thead>
+          <thead><tr><th>Device</th><th>Type</th><th>Region</th><th>Registered</th><th>Last seen</th><th>Connection</th><th>Active pairing code</th><th>Controls</th></tr></thead>
           <tbody id="device-rows"></tbody>
         </table>
       </div>
@@ -54,7 +57,7 @@
         </form>
       </section>
     </section>
-    <footer>Pairing codes are short-lived and visible only after admin sign-in.</footer>
+    <footer>Pairing codes are short-lived and visible only after admin sign-in. Stop sharing ends the active screen session.</footer>
   </main>
 </body>
 </html>

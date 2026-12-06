@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10172a">
+  <title>Snake Master · Screen viewer</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body data-page="viewer">
+  <main class="shell">
+    <header class="topbar">
+      <a class="brand" href="/">Snake Master</a>
+      <nav class="portal-nav">
+        <a class="quiet-link" href="/share">Share laptop</a>
+        <a class="quiet-link" href="/admin">Admin</a>
+      </nav>
+    </header>
+    <section class="panel hero">
+      <p class="eyebrow">PRIVATE SCREEN SESSION</p>
+      <h1>View a shared screen</h1>
+      <p class="muted">Enter the six-digit code shown on the phone or laptop. The screen owner controls sharing.</p>
+      <form id="pair-form" class="pair-form">
+        <label for="pair-code">Pairing code</label>
+        <div class="form-row">
+          <input id="pair-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required>
+          <button type="submit">Connect</button>
+        </div>
+      </form>
+      <p id="viewer-status" class="status" role="status">Not connected</p>
+    </section>
+    <section class="panel screen-panel" aria-label="Shared screen">
+      <div class="screen-heading">
+        <h2 id="screen-title">Waiting for connection</h2>
+        <span id="stream-state" class="pill">Offline</span>
+      </div>
+      <div class="screen-frame">
+        <canvas id="screen-canvas" aria-label="Live shared screen"></canvas>
+        <p id="screen-placeholder">Enter a valid code to connect to a shared screen.</p>
+      </div>
+    </section>
+    <footer>Pairing codes are short-lived and can be used once.</footer>
+  </main>
+</body>
+</html>
