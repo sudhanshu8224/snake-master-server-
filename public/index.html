@@ -4,55 +4,37 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#10172a">
-  <title>Snake Master · Screen viewer</title>
+  <title>Snake Master</title>
   <link rel="stylesheet" href="/assets/styles.css">
-  <script src="/assets/app.js" defer></script>
 </head>
-<body data-page="viewer">
+<body>
   <main class="shell">
     <header class="topbar">
       <a class="brand" href="/">Snake Master</a>
       <a class="quiet-link" href="/admin">Admin portal</a>
     </header>
-    <section class="panel hero">
-      <p class="eyebrow">PRIVATE SCREEN SESSION</p>
-      <h1>View a shared screen</h1>
-      <p class="muted">Enter the six-digit code shown on the phone or the laptop screen-sharing page. Sharing starts only after its owner approves it.</p>
-      <form id="pair-form" class="pair-form">
-        <label for="pair-code">Pairing code</label>
-        <div class="form-row">
-          <input id="pair-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required>
-          <button type="submit">Connect</button>
-        </div>
-      </form>
-      <p id="viewer-status" class="status" role="status">Not connected</p>
-    </section>
-    <section class="panel hero share-panel">
-      <p class="eyebrow">SHARE THIS COMPUTER</p>
-      <h2>Share your laptop screen</h2>
-      <p class="muted">Open this page over HTTPS in a browser that supports screen capture. Choose what to share in the browser's prompt; you can stop sharing here or in the browser's sharing controls.</p>
-      <div class="form-row">
-        <button id="start-share" type="button">Choose screen and start sharing</button>
-        <button id="stop-share" class="secondary-button" type="button" hidden>Stop sharing</button>
-      </div>
-      <p id="sender-status" class="status" role="status">Screen sharing is off.</p>
-      <div id="sender-code-wrap" class="sender-code-wrap" hidden>
-        <span class="code-caption">ENTER THIS CODE ON THE VIEWER DEVICE</span>
-        <strong id="sender-code" class="code-cell"></strong>
-      </div>
-      <video id="sender-preview" class="sender-preview" muted autoplay playsinline hidden></video>
-    </section>
-    <section class="panel screen-panel" aria-label="Shared screen">
-      <div class="screen-heading">
-        <h2 id="screen-title">Waiting for connection</h2>
-        <span id="stream-state" class="pill">Offline</span>
-      </div>
-      <div class="screen-frame">
-        <canvas id="screen-canvas" aria-label="Live phone screen"></canvas>
-        <p id="screen-placeholder">A phone or laptop screen will appear here after it is connected and sharing is approved.</p>
+    <section class="panel hero portal-home">
+      <p class="eyebrow">SECURE SCREEN SHARING</p>
+      <h1>Choose a portal</h1>
+      <div class="portal-grid">
+        <a class="portal-card" href="/share">
+          <span class="eyebrow">LAPTOP</span>
+          <h2>Share this screen</h2>
+          <p class="muted">Approve your entire screen and get a one-time viewing code.</p>
+        </a>
+        <a class="portal-card" href="/viewer">
+          <span class="eyebrow">VIEWER</span>
+          <h2>Enter a code</h2>
+          <p class="muted">Enter a pairing code to view a connected phone or laptop.</p>
+        </a>
+        <a class="portal-card" href="/admin">
+          <span class="eyebrow">ADMIN</span>
+          <h2>Manage devices</h2>
+          <p class="muted">Review registered devices, pairing codes, and access controls.</p>
+        </a>
       </div>
     </section>
-    <footer>Share only screens you are authorized to share. <span>Screen capture requires browser permission and HTTPS.</span></footer>
+    <footer>Screen capture begins only after the screen owner grants browser permission.</footer>
   </main>
 </body>
 </html>
