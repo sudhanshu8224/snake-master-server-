@@ -61,7 +61,7 @@ function startViewer() {
     if (socket) socket.close();
     canvas.style.display = "none";
     placeholder.hidden = false;
-    placeholder.textContent = "Your phone's screen will appear here after it is connected and sharing is approved.";
+    placeholder.textContent = "A phone or laptop screen will appear here after it is connected and sharing is approved.";
     badge.textContent = "Connecting";
     badge.classList.remove("live");
     setStatus(status, "Connecting to Snake Master…");
@@ -78,8 +78,8 @@ function startViewer() {
       const message = JSON.parse(event.data);
       if (message.type === "paired") {
         title.textContent = `Live screen · ${message.deviceName}`;
-        setStatus(status, "Connected. The phone owner controls when screen sharing starts.", "success");
-        badge.textContent = "Waiting for phone screen";
+        setStatus(status, "Connected. The screen owner controls when sharing starts.", "success");
+        badge.textContent = "Waiting for screen";
       } else if (message.type === "error") {
         setStatus(status, message.message, "error");
         badge.textContent = "Unavailable";
@@ -89,7 +89,7 @@ function startViewer() {
         placeholder.textContent = "Screen sharing has stopped on the phone.";
         badge.textContent = "Stopped";
         badge.classList.remove("live");
-        setStatus(status, "The phone owner stopped screen sharing.");
+        setStatus(status, "The screen owner stopped sharing.");
       }
     });
     socket.addEventListener("close", () => {
@@ -98,6 +98,172 @@ function startViewer() {
       if (badge.textContent !== "Unavailable") badge.textContent = "Offline";
     });
     socket.addEventListener("error", () => setStatus(status, "Connection failed. Check the service and network.", "error"));
+  });
+}
+
+function startComputerSharing() {
+  const startButton = document.getElementById("start-share");
+  const stopButton = document.getElementById("stop-share");
+  const status = document.getElementById("sender-status");
+  const codeWrap = document.getElementById("sender-code-wrap");
+  const codeDisplay = document.getElementById("sender-code");
+  const preview = document.getElementById("sender-preview");
+  const frameCanvas = document.createElement("canvas");
+  const frameContext = frameCanvas.getContext("2d", { alpha: false });
+  let stream;
+  let socket;
+  let frameTimer;
+  let encodingFrame = false;
+  let stopping = false;
+  let started = false;
+
+  function getIdentity() {
+    let deviceId = localStorage.getItem("snake-master-computer-id");
+    let secret = localStorage.getItem("snake-master-computer-secret");
+    if (!deviceId || !secret) {
+      const idBytes = crypto.getRandomValues(new Uint8Array(16));
+      idBytes[6] = (idBytes[6] & 0x0f) | 0x40;
+      idBytes[8] = (idBytes[8] & 0x3f) | 0x80;
+      const idHex = Array.from(idBytes, (value) => value.toString(16).padStart(2, "0")).join("");
+      deviceId = crypto.randomUUID
+        ? crypto.randomUUID()
+        : `${idHex.slice(0, 8)}-${idHex.slice(8, 12)}-${idHex.slice(12, 16)}-${idHex.slice(16, 20)}-${idHex.slice(20)}`;
+      const bytes = crypto.getRandomValues(new Uint8Array(32));
+      secret = Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
+      localStorage.setItem("snake-master-computer-id", deviceId);
+      localStorage.setItem("snake-master-computer-secret", secret);
+    }
+    return { deviceId, secret };
+  }
+
+  function captureFrame() {
+    if (!stream || !socket || socket.readyState !== WebSocket.OPEN ||
+        preview.videoWidth === 0 || preview.videoHeight === 0 || encodingFrame ||
+        socket.bufferedAmount > 1_000_000) return;
+    const scale = Math.min(1, 1280 / Math.max(preview.videoWidth, preview.videoHeight));
+    const width = Math.max(1, Math.round(preview.videoWidth * scale));
+    const height = Math.max(1, Math.round(preview.videoHeight * scale));
+    if (frameCanvas.width !== width || frameCanvas.height !== height) {
+      frameCanvas.width = width;
+      frameCanvas.height = height;
+    }
+    frameContext.drawImage(preview, 0, 0, width, height);
+    encodingFrame = true;
+    frameCanvas.toBlob((frame) => {
+      encodingFrame = false;
+      if (frame && socket?.readyState === WebSocket.OPEN && socket.bufferedAmount <= 1_000_000) {
+        socket.send(frame);
+      }
+    }, "image/jpeg", 0.58);
+  }
+
+  function stopComputerSharing(message, isError = false) {
+    if (stopping) return;
+    stopping = true;
+    started = false;
+    clearInterval(frameTimer);
+    frameTimer = undefined;
+    if (socket?.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ type: "sharing_stopped" }));
+      socket.close(1000, "Screen sharing stopped");
+    } else if (socket?.readyState === WebSocket.CONNECTING) {
+      socket.close();
+    }
+    socket = null;
+    if (stream) {
+      for (const track of stream.getTracks()) track.stop();
+    }
+    stream = null;
+    preview.srcObject = null;
+    preview.hidden = true;
+    startButton.disabled = false;
+    stopButton.hidden = true;
+    codeWrap.hidden = true;
+    codeDisplay.textContent = "";
+    setStatus(status, message, isError ? "error" : "");
+    stopping = false;
+  }
+
+  startButton.addEventListener("click", async () => {
+    if (!window.isSecureContext || !navigator.mediaDevices?.getDisplayMedia) {
+      setStatus(status, "This browser cannot capture a screen here. Open this page over HTTPS in a recent Chrome, Edge, or Firefox browser.", "error");
+      return;
+    }
+    if (started) return;
+
+    startButton.disabled = true;
+    setStatus(status, "Choose a screen or window in the browser prompt…");
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: 4, max: 5 } },
+        audio: false,
+      });
+      preview.srcObject = stream;
+      await preview.play();
+      const { deviceId, secret } = getIdentity();
+      const scheme = location.protocol === "https:" ? "wss:" : "ws:";
+      socket = new WebSocket(`${scheme}//${location.host}/ws`);
+      socket.binaryType = "blob";
+      socket.addEventListener("open", () => {
+        socket.send(JSON.stringify({
+          type: "screen_register",
+          deviceId,
+          secret,
+          name: "Laptop screen",
+        }));
+      });
+      socket.addEventListener("message", (event) => {
+        if (typeof event.data !== "string") return;
+        const message = JSON.parse(event.data);
+        if (message.type === "registered") {
+          started = true;
+          startButton.disabled = true;
+          stopButton.hidden = false;
+          preview.hidden = false;
+          codeDisplay.textContent = message.pairingCode;
+          codeWrap.hidden = false;
+          setStatus(status, "Screen sharing is active. Enter the code on the viewer device.", "success");
+          frameTimer = setInterval(captureFrame, 250);
+        } else if (message.type === "pairing_code") {
+          codeDisplay.textContent = message.code;
+          setStatus(status, "A new pairing code is ready.", "success");
+        } else if (message.type === "viewer_connected") {
+          setStatus(status, "Viewer connected. Your selected screen is being shared.", "success");
+        } else if (message.type === "error") {
+          stopComputerSharing(message.message, true);
+        }
+      });
+      socket.addEventListener("close", (event) => {
+        if (started && !stopping) {
+          stopComputerSharing(
+            event.code === 1008
+              ? "The server rejected this screen-sharing session. Check admin device restrictions."
+              : "The connection ended. Start sharing again to reconnect.",
+            true
+          );
+        }
+      });
+      socket.addEventListener("error", () => {
+        setStatus(status, "Could not connect to the screen-sharing server.", "error");
+      });
+      stream.getVideoTracks()[0]?.addEventListener("ended", () => {
+        stopComputerSharing("Screen sharing stopped in the browser.");
+      }, { once: true });
+      startButton.disabled = true;
+      started = true;
+      setStatus(status, "Screen selected. Connecting securely…");
+      stopButton.hidden = false;
+      preview.hidden = false;
+    } catch (error) {
+      const message = error.name === "NotAllowedError"
+        ? "Screen capture was cancelled or not permitted."
+        : `Could not start screen sharing: ${error.message}`;
+      stopComputerSharing(message, true);
+    }
+  });
+
+  stopButton.addEventListener("click", () => {
+    stopComputerSharing("Screen sharing stopped.");
   });
 }
 
@@ -132,6 +298,7 @@ function startAdmin() {
         const row = document.createElement("tr");
         const cells = [
           device.name,
+          device.type,
           device.countryCode || "Unknown",
           new Date(device.createdAt).toLocaleString(),
           new Date(device.lastSeenAt).toLocaleString(),
@@ -184,7 +351,7 @@ function startAdmin() {
       if (result.devices.length === 0) {
         const row = document.createElement("tr");
         const cell = document.createElement("td");
-        cell.colSpan = 7;
+        cell.colSpan = 8;
         cell.textContent = "No devices registered yet.";
         row.append(cell);
         rows.append(row);
@@ -240,4 +407,5 @@ function startAdmin() {
 }
 
 if (page === "viewer") startViewer();
+if (page === "viewer") startComputerSharing();
 if (page === "admin") startAdmin();
