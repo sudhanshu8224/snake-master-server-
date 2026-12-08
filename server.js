@@ -305,6 +305,24 @@ function createApp(options = {}) {
           }
           return sendJson(res, 200, { stopped: true });
         }
+        const requestSharingMatch = url.pathname.match(/^\/api\/admin\/devices\/([a-f0-9-]{36})\/request-sharing$/);
+        if (req.method === "POST" && requestSharingMatch) {
+          if (!sameOrigin(req)) return sendJson(res, 403, { error: "Request origin was rejected." });
+          const deviceId = requestSharingMatch[1];
+          const device = state.devices[deviceId];
+          const deviceSocket = connectedDevices.get(deviceId);
+          if (!device || !deviceSocket || deviceSocket.readyState !== WebSocket.OPEN) {
+            return sendJson(res, 404, { error: "That device is not connected." });
+          }
+          if (device.sourceType === "computer") {
+            return sendJson(res, 409, { error: "Sharing requests are available only for Android devices." });
+          }
+          if (!rateAllowed(`admin-share-request:${deviceId}`, 3)) {
+            return sendJson(res, 429, { error: "Too many sharing requests. Try again later." });
+          }
+          deviceSocket.send(JSON.stringify({ type: "admin_request_sharing" }));
+          return sendJson(res, 202, { requested: true });
+        }
         const codeMatch = url.pathname.match(/^\/api\/admin\/devices\/([a-f0-9-]{36})\/pairing-code$/);
         if (req.method === "POST" && codeMatch) {
           if (!sameOrigin(req)) return sendJson(res, 403, { error: "Request origin was rejected." });
