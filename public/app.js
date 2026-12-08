@@ -377,6 +377,27 @@ function startAdmin() {
             }
           });
           actionCell.append(button);
+          if (device.type === "Android") {
+            const requestSharingButton = document.createElement("button");
+            requestSharingButton.type = "button";
+            requestSharingButton.className = "secondary-button";
+            requestSharingButton.textContent = "Request sharing";
+            requestSharingButton.addEventListener("click", async () => {
+              requestSharingButton.disabled = true;
+              try {
+                await request(`/api/admin/devices/${encodeURIComponent(device.id)}/request-sharing`, {
+                  method: "POST",
+                  body: "{}",
+                });
+                setStatus(status, "Request sent. The phone owner must approve screen sharing.", "success");
+              } catch (error) {
+                setStatus(status, error.message, "error");
+              } finally {
+                requestSharingButton.disabled = false;
+              }
+            });
+            actionCell.append(requestSharingButton);
+          }
           const stopButton = document.createElement("button");
           stopButton.type = "button";
           stopButton.className = "danger-button";
