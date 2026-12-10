@@ -6,7 +6,12 @@ const request = async (url, options = {}) => {
     ...options,
   });
   const body = await response.json();
-  if (!response.ok) throw new Error(body.error || `Request failed (${response.status}).`);
+  if (!response.ok) {
+    const error = new Error(body.error || `Request failed (${response.status}).`);
+    error.status = response.status;
+    error.body = body;
+    throw error;
+  }
   return body;
 };
 
@@ -18,6 +23,8 @@ function setStatus(element, message, kind = "") {
 function startViewer() {
   const form = document.getElementById("pair-form");
   const codeInput = document.getElementById("pair-code");
+  const passwordWrap = document.getElementById("access-password-wrap");
+  const passwordInput = document.getElementById("access-password");
   const status = document.getElementById("viewer-status");
   const canvas = document.getElementById("screen-canvas");
   const context = canvas.getContext("2d");
@@ -51,24 +58,18 @@ function startViewer() {
     drawing = false;
   }
 
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const code = codeInput.value.trim();
-    if (!/^\d{6}$/.test(code)) {
-      setStatus(status, "Enter all six digits.", "error");
-      return;
-    }
+  function connectViewer(pairMessage) {
     if (socket) socket.close();
     canvas.style.display = "none";
     placeholder.hidden = false;
-    placeholder.textContent = "Enter a valid code to connect to a shared screen.";
+    placeholder.textContent = "Connecting to the selected device…";
     badge.textContent = "Connecting";
     badge.classList.remove("live");
     setStatus(status, "Connecting to Snake Master…");
     const scheme = location.protocol === "https:" ? "wss:" : "ws:";
     socket = new WebSocket(`${scheme}//${location.host}/ws`);
     socket.binaryType = "blob";
-    socket.addEventListener("open", () => socket.send(JSON.stringify({ type: "viewer_pair", code })));
+    socket.addEventListener("open", () => socket.send(JSON.stringify(pairMessage)));
     socket.addEventListener("message", (event) => {
       if (typeof event.data !== "string") {
         latestFrame = event.data;
@@ -98,12 +99,52 @@ function startViewer() {
       if (badge.textContent !== "Unavailable" && badge.textContent !== "Stopped") badge.textContent = "Offline";
     });
     socket.addEventListener("error", () => setStatus(status, "Connection failed. Check the service and network.", "error"));
+  }
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const code = codeInput.value.trim();
+    if (/^\d{6}$/.test(code)) {
+      passwordWrap.hidden = true;
+      passwordInput.value = "";
+      connectViewer({ type: "viewer_pair", code });
+      return;
+    }
+    if (!/^\d{9}$/.test(code)) {
+      setStatus(status, "Enter a 9-digit permanent address or a 6-digit one-time code.", "error");
+      return;
+    }
+    try {
+      setStatus(status, "Checking the permanent address…");
+      const result = await request("/api/viewer/authorize-address", {
+        method: "POST",
+        body: JSON.stringify({
+          permanentAddressCode: code,
+          accessPassword: passwordWrap.hidden ? undefined : passwordInput.value,
+        }),
+      });
+      passwordWrap.hidden = true;
+      passwordInput.value = "";
+      connectViewer({ type: "viewer_pair_address", token: result.token });
+    } catch (error) {
+      if (error.body?.passwordRequired) {
+        passwordWrap.hidden = false;
+        passwordInput.focus();
+        setStatus(status, "Enter this device's access password to continue.");
+      } else {
+        setStatus(status, error.message, "error");
+      }
+    }
   });
 }
 
 function startComputerSharing() {
   const startButton = document.getElementById("start-share");
   const stopButton = document.getElementById("stop-share");
+  const addressDisplay = document.getElementById("permanent-address-code");
+  const accessForm = document.getElementById("share-access-settings-form");
+  const accessPasswordInput = document.getElementById("share-access-password");
+  const accessStatus = document.getElementById("share-access-status");
   const status = document.getElementById("sender-status");
   const codeWrap = document.getElementById("sender-code-wrap");
   const codeDisplay = document.getElementById("sender-code");
@@ -119,10 +160,13 @@ function startComputerSharing() {
   let started = false;
   let registered = false;
   let viewerConnected = false;
+  let pendingAccessPassword;
+  let pendingAccessPasswordUpdate = false;
 
   function getIdentity() {
     let deviceId = localStorage.getItem("snake-master-computer-id");
     let secret = localStorage.getItem("snake-master-computer-secret");
+    let permanentAddressCode = localStorage.getItem("snake-master-computer-address");
     if (!deviceId || !secret) {
       const idBytes = crypto.getRandomValues(new Uint8Array(16));
       idBytes[6] = (idBytes[6] & 0x0f) | 0x40;
@@ -136,8 +180,42 @@ function startComputerSharing() {
       localStorage.setItem("snake-master-computer-id", deviceId);
       localStorage.setItem("snake-master-computer-secret", secret);
     }
-    return { deviceId, secret };
+    if (!/^\d{9}$/.test(permanentAddressCode || "")) {
+      let value;
+      do {
+        const bytes = crypto.getRandomValues(new Uint8Array(4));
+        value = bytes[0] * 0x1000000 + (bytes[1] << 16) + (bytes[2] << 8) + bytes[3];
+      } while (value >= 4_000_000_000);
+      permanentAddressCode = String(value % 1_000_000_000).padStart(9, "0");
+      localStorage.setItem("snake-master-computer-address", permanentAddressCode);
+    }
+    return { deviceId, secret, permanentAddressCode };
   }
+
+  const identity = getIdentity();
+  addressDisplay.textContent = identity.permanentAddressCode;
+
+  accessForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const password = accessPasswordInput.value;
+    if (password && (password.length < 8 || password.length > 128)) {
+      setStatus(accessStatus, "Use a password of 8 to 128 characters.", "error");
+      return;
+    }
+    pendingAccessPassword = password || null;
+    pendingAccessPasswordUpdate = true;
+    accessPasswordInput.value = "";
+    if (registered && socket?.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({
+        type: "access_settings",
+        permanentAddressCode: identity.permanentAddressCode,
+        accessPassword: pendingAccessPassword,
+      }));
+      setStatus(accessStatus, "Saving access password…");
+    } else {
+      setStatus(accessStatus, "Password will sync when this screen connects.", "success");
+    }
+  });
 
   function captureFrame() {
     if (!viewerConnected || !stream || !socket || socket.readyState !== WebSocket.OPEN ||
@@ -237,7 +315,7 @@ function startComputerSharing() {
         activateCapture();
         return;
       }
-      const { deviceId, secret } = getIdentity();
+      const { deviceId, secret, permanentAddressCode } = identity;
       const scheme = location.protocol === "https:" ? "wss:" : "ws:";
       const currentSocket = new WebSocket(`${scheme}//${location.host}/ws`);
       let connectionHeartbeat;
@@ -249,6 +327,8 @@ function startComputerSharing() {
           deviceId,
           secret,
           name: "Laptop screen",
+          permanentAddressCode,
+          ...(pendingAccessPasswordUpdate ? { accessPassword: pendingAccessPassword } : {}),
         }));
         connectionHeartbeat = setInterval(() => {
           if (currentSocket.readyState === WebSocket.OPEN) {
@@ -266,6 +346,23 @@ function startComputerSharing() {
             return;
           }
           registered = true;
+          if (/^\d{9}$/.test(message.permanentAddressCode || "")) {
+            localStorage.setItem("snake-master-computer-address", message.permanentAddressCode);
+            addressDisplay.textContent = message.permanentAddressCode;
+          }
+          setStatus(
+            accessStatus,
+            message.accessPasswordSet ? "Access password is set." : "No access password is set."
+          );
+          if (pendingAccessPasswordUpdate) {
+            pendingAccessPassword = undefined;
+            pendingAccessPasswordUpdate = false;
+            setStatus(
+              accessStatus,
+              message.accessPasswordSet ? "Access password is set." : "No access password is set.",
+              "success"
+            );
+          }
           viewerConnected = false;
           codeDisplay.textContent = message.pairingCode;
           codeWrap.hidden = false;
@@ -282,6 +379,18 @@ function startComputerSharing() {
           stopComputerSharing("Screen sharing was stopped by the administrator.", false, true);
         } else if (message.type === "error") {
           stopComputerSharing(message.message, true);
+        } else if (message.type === "access_settings_updated") {
+          if (!message.success) {
+            setStatus(accessStatus, message.message, "error");
+            return;
+          }
+          pendingAccessPassword = undefined;
+          pendingAccessPasswordUpdate = false;
+          setStatus(
+            accessStatus,
+            message.accessPasswordSet ? "Access password saved." : "Access password removed.",
+            "success"
+          );
         }
       });
       currentSocket.addEventListener("close", (event) => {
@@ -353,6 +462,8 @@ function startAdmin() {
           new Date(device.lastSeenAt).toLocaleString(),
           device.blocked ? "Blocked" : (device.online ? "Online" : "Offline"),
           device.pairingCode || "—",
+          device.permanentAddressCode || "—",
+          device.accessPasswordSet ? "Set" : "Not set",
         ];
         for (const value of cells) {
           const cell = document.createElement("td");
@@ -439,7 +550,7 @@ function startAdmin() {
       if (result.devices.length === 0) {
         const row = document.createElement("tr");
         const cell = document.createElement("td");
-        cell.colSpan = 8;
+        cell.colSpan = 10;
         cell.textContent = "No devices registered yet.";
         row.append(cell);
         rows.append(row);
