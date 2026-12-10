@@ -16,12 +16,16 @@
     <section class="panel hero">
       <p class="eyebrow">PRIVATE SCREEN SESSION</p>
       <h1>View a shared screen</h1>
-      <p class="muted">Enter the six-digit code shown on the phone or laptop. The screen owner controls sharing.</p>
+      <p class="muted">Enter the 9-digit permanent address code or a six-digit one-time code. The screen owner controls sharing.</p>
       <form id="pair-form" class="pair-form">
-        <label for="pair-code">Pairing code</label>
+        <label for="pair-code">Permanent address or one-time code</label>
         <div class="form-row">
-          <input id="pair-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required>
+          <input id="pair-code" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}|[0-9]{9}" maxlength="9" placeholder="9-digit address or 6-digit code" required>
           <button type="submit">Connect</button>
+        </div>
+        <div id="access-password-wrap" hidden>
+          <label for="access-password">Access password</label>
+          <input id="access-password" type="password" autocomplete="current-password" maxlength="128">
         </div>
       </form>
       <p id="viewer-status" class="status" role="status">Not connected</p>
@@ -36,7 +40,7 @@
         <p id="screen-placeholder">Enter a valid code to connect to a shared screen.</p>
       </div>
     </section>
-    <footer>Pairing codes are short-lived and can be used once.</footer>
+    <footer>One-time codes expire after five minutes. Permanent addresses require the device's access password when one is set.</footer>
   </main>
 </body>
 </html>
