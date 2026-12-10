@@ -26,6 +26,19 @@
         <span class="code-caption">ENTER THIS CODE ON THE VIEWER DEVICE</span>
         <strong id="sender-code" class="code-cell"></strong>
       </div>
+      <section class="country-panel" aria-label="Permanent address and access password">
+        <h2>Permanent device address</h2>
+        <p class="muted">Use this address when connecting the viewer. Keep it private if an access password is set.</p>
+        <strong id="permanent-address-code" class="code-cell">---------</strong>
+        <form id="share-access-settings-form">
+          <label for="share-access-password">Optional access password (8–128 characters)</label>
+          <div class="form-row">
+            <input id="share-access-password" type="password" autocomplete="new-password" minlength="8" maxlength="128" placeholder="Leave empty to remove">
+            <button type="submit">Save password</button>
+          </div>
+        </form>
+        <p id="share-access-status" class="status" role="status"></p>
+      </section>
       <video id="sender-preview" class="sender-preview" muted autoplay playsinline hidden></video>
     </section>
     <footer>Screen sharing requires HTTPS and your explicit browser permission. Stop sharing here or in the browser controls.</footer>
