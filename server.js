@@ -2,16 +2,21 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
+const { promisify } = require("node:util");
 const { WebSocketServer, WebSocket } = require("ws");
 const { loadEnvFile } = require("./load-env");
 
 loadEnvFile();
 
+const scrypt = promisify(crypto.scrypt);
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const PAIR_CODE_TTL_MS = 5 * 60 * 1000;
+const VIEWER_TOKEN_TTL_MS = 60 * 1000;
 const RATE_WINDOW_MS = 10 * 60 * 1000;
 const MAX_HTTP_BODY_BYTES = 16 * 1024;
 const MAX_FRAME_BYTES = 1024 * 1024;
+const ACCESS_PASSWORD_MIN_LENGTH = 8;
+const ACCESS_PASSWORD_MAX_LENGTH = 128;
 
 function hash(value) {
   return crypto.createHash("sha256").update(value).digest();
@@ -19,6 +24,29 @@ function hash(value) {
 
 function safeEqual(left, right) {
   return left.length === right.length && crypto.timingSafeEqual(left, right);
+}
+
+function validAccessPassword(value) {
+  return typeof value === "string" &&
+    value.length >= ACCESS_PASSWORD_MIN_LENGTH &&
+    value.length <= ACCESS_PASSWORD_MAX_LENGTH;
+}
+
+async function hashAccessPassword(password) {
+  const salt = crypto.randomBytes(16);
+  const derivedKey = await scrypt(password, salt, 64);
+  return `${salt.toString("base64url")}:${derivedKey.toString("base64url")}`;
+}
+
+async function verifyAccessPassword(password, storedHash) {
+  if (typeof storedHash !== "string" || typeof password !== "string") return false;
+  const [encodedSalt, encodedHash] = storedHash.split(":");
+  if (!encodedSalt || !encodedHash) return false;
+  const salt = Buffer.from(encodedSalt, "base64url");
+  const expected = Buffer.from(encodedHash, "base64url");
+  if (salt.length !== 16 || expected.length !== 64) return false;
+  const actual = await scrypt(password, salt, expected.length);
+  return safeEqual(actual, expected);
 }
 
 function normalizeIp(value) {
@@ -74,6 +102,7 @@ function createApp(options = {}) {
   const connectionCountries = new Map();
   const codes = new Map();
   const codeByDevice = new Map();
+  const viewerTokens = new Map();
   const adminPasswordHash = hash(config.adminPassword);
 
   function persistState() {
@@ -176,6 +205,20 @@ function createApp(options = {}) {
     }
   }
 
+  function permanentAddressInUse(addressCode, exceptDeviceId = null) {
+    return Object.entries(state.devices).some(([deviceId, device]) =>
+      deviceId !== exceptDeviceId && device.permanentAddressCode === addressCode
+    );
+  }
+
+  function generatePermanentAddressCode() {
+    for (let attempt = 0; attempt < 1000; attempt += 1) {
+      const code = String(crypto.randomInt(0, 1_000_000_000)).padStart(9, "0");
+      if (!permanentAddressInUse(code)) return code;
+    }
+    throw new Error("Could not allocate a unique permanent address code.");
+  }
+
   function issuePairCode(deviceId) {
     if (state.devices[deviceId]?.blocked) {
       return null;
@@ -212,6 +255,8 @@ function createApp(options = {}) {
         countryCode: device.countryCode || null,
         blocked: Boolean(device.blocked),
         type: device.sourceType === "computer" ? "Computer" : "Android",
+        permanentAddressCode: device.permanentAddressCode || null,
+        accessPasswordSet: Boolean(device.accessPasswordHash),
       };
     }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
@@ -221,6 +266,44 @@ function createApp(options = {}) {
     try {
       if (req.method === "GET" && url.pathname === "/api/health") {
         return sendJson(res, 200, { ok: true });
+      }
+      if (req.method === "POST" && url.pathname === "/api/viewer/authorize-address") {
+        if (!sameOrigin(req)) return sendJson(res, 403, { error: "Request origin was rejected." });
+        const body = await readJson(req);
+        const addressCode = body.permanentAddressCode;
+        if (typeof addressCode !== "string" || !/^\d{9}$/.test(addressCode)) {
+          return sendJson(res, 400, { error: "Enter the 9-digit permanent address code." });
+        }
+        const ip = requestIp(req);
+        if (!rateAllowed(`viewer-address-ip:${ip}`, 20) ||
+            !rateAllowed(`viewer-address:${addressCode}`, 8)) {
+          return sendJson(res, 429, { error: "Too many address or password attempts. Try again later." });
+        }
+        const deviceEntry = Object.entries(state.devices)
+          .find(([, device]) => device.permanentAddressCode === addressCode);
+        if (!deviceEntry) return sendJson(res, 404, { error: "Device not found or unavailable." });
+        const [deviceId, device] = deviceEntry;
+        const deviceSocket = connectedDevices.get(deviceId);
+        if (device.blocked || !deviceSocket || deviceSocket.readyState !== WebSocket.OPEN) {
+          return sendJson(res, 404, { error: "Device not found or unavailable." });
+        }
+        if (viewers.has(deviceId)) {
+          return sendJson(res, 409, { error: "A viewer is already connected to this device." });
+        }
+        if (device.accessPasswordHash) {
+          if (typeof body.accessPassword !== "string" || body.accessPassword.length === 0) {
+            return sendJson(res, 401, {
+              error: "This device requires an access password.",
+              passwordRequired: true,
+            });
+          }
+          if (!await verifyAccessPassword(body.accessPassword, device.accessPasswordHash)) {
+            return sendJson(res, 403, { error: "The address code or access password is incorrect." });
+          }
+        }
+        const token = crypto.randomBytes(32).toString("base64url");
+        viewerTokens.set(token, { deviceId, expiresAt: Date.now() + VIEWER_TOKEN_TTL_MS });
+        return sendJson(res, 200, { token, deviceName: device.name });
       }
       if (req.method === "GET" && url.pathname === "/api/admin/session") {
         return sendJson(res, 200, { authenticated: Boolean(adminSession(req)) });
@@ -401,7 +484,28 @@ function createApp(options = {}) {
     const ip = requestIp(req);
     connectionCountries.set(ws, countryForRequest(req));
 
-    ws.on("message", (data, isBinary) => {
+    function connectViewer(targetDeviceId, pairingCode = null) {
+      const device = state.devices[targetDeviceId];
+      const deviceSocket = connectedDevices.get(targetDeviceId);
+      if (!device || device.blocked || viewers.has(targetDeviceId) ||
+          !deviceSocket || deviceSocket.readyState !== WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: "error", message: "Device is not available." }));
+        return false;
+      }
+      role = "viewer";
+      deviceId = targetDeviceId;
+      viewerDeviceId = targetDeviceId;
+      if (pairingCode) {
+        codes.delete(pairingCode);
+        codeByDevice.delete(targetDeviceId);
+      }
+      viewers.set(targetDeviceId, ws);
+      ws.send(JSON.stringify({ type: "paired", deviceName: device.name }));
+      deviceSocket.send(JSON.stringify({ type: "viewer_connected" }));
+      return true;
+    }
+
+    ws.on("message", async (data, isBinary) => {
       if (isBinary) {
         if (role === "device" && viewerDeviceId === null) {
           const viewer = viewers.get(deviceId);
@@ -434,6 +538,31 @@ function createApp(options = {}) {
               ws.close(1008, "Device blocked by admin.");
               return;
             }
+            const submittedAddress = message.permanentAddressCode;
+            if (submittedAddress !== undefined &&
+                (typeof submittedAddress !== "string" || !/^\d{9}$/.test(submittedAddress))) {
+              ws.close(1008, "Invalid permanent address code.");
+              return;
+            }
+            const permanentAddressCode =
+              stored?.permanentAddressCode || submittedAddress || generatePermanentAddressCode();
+            if (Object.hasOwn(message, "accessPassword") &&
+                message.accessPassword !== null &&
+                message.accessPassword !== "" &&
+                !validAccessPassword(message.accessPassword)) {
+              ws.close(1008, "Access password must be between 8 and 128 characters.");
+              return;
+            }
+            let accessPasswordHash = stored?.accessPasswordHash || null;
+            if (Object.hasOwn(message, "accessPassword")) {
+              accessPasswordHash = message.accessPassword
+                ? await hashAccessPassword(message.accessPassword)
+                : null;
+            }
+            if (permanentAddressInUse(permanentAddressCode, message.deviceId)) {
+              ws.close(1008, "Permanent address code is already assigned.");
+              return;
+            }
             const now = new Date().toISOString();
             const countryCode = countryForRequest(req);
             const sourceType = message.type === "screen_register" ? "computer" : "android";
@@ -445,11 +574,15 @@ function createApp(options = {}) {
                 lastSeenAt: now,
                 countryCode,
                 sourceType,
+                permanentAddressCode,
+                accessPasswordHash,
               };
             } else {
               stored.name = message.name.trim();
               stored.lastSeenAt = now;
               stored.sourceType = sourceType;
+              stored.permanentAddressCode = permanentAddressCode;
+              stored.accessPasswordHash = accessPasswordHash;
               if (countryCode) stored.countryCode = countryCode;
             }
             persistState();
@@ -463,7 +596,14 @@ function createApp(options = {}) {
               ws.close(1008, "Device blocked by admin.");
               return;
             }
-            ws.send(JSON.stringify({ type: "registered", deviceId, pairingCode: pairing.code, expiresAt: pairing.expiresAt }));
+            ws.send(JSON.stringify({
+              type: "registered",
+              deviceId,
+              pairingCode: pairing.code,
+              expiresAt: pairing.expiresAt,
+              permanentAddressCode,
+              accessPasswordSet: Boolean(accessPasswordHash),
+            }));
             return;
           }
           if (message.type === "viewer_pair") {
@@ -481,19 +621,29 @@ function createApp(options = {}) {
               ws.send(JSON.stringify({ type: "error", message: "Code is invalid, expired, or already in use." }));
               return;
             }
-            const deviceSocket = connectedDevices.get(pairing.deviceId);
-            if (!deviceSocket || deviceSocket.readyState !== WebSocket.OPEN) {
-              ws.send(JSON.stringify({ type: "error", message: "The screen-sharing device is not connected." }));
+            if (state.devices[pairing.deviceId]?.accessPasswordHash) {
+              ws.send(JSON.stringify({
+                type: "error",
+                message: "This device requires its permanent address code and access password.",
+              }));
               return;
             }
-            role = "viewer";
-            deviceId = pairing.deviceId;
-            viewerDeviceId = pairing.deviceId;
-            codes.delete(message.code);
-            codeByDevice.delete(pairing.deviceId);
-            viewers.set(pairing.deviceId, ws);
-            ws.send(JSON.stringify({ type: "paired", deviceName: state.devices[pairing.deviceId].name }));
-            deviceSocket.send(JSON.stringify({ type: "viewer_connected" }));
+            connectViewer(pairing.deviceId, message.code);
+            return;
+          }
+          if (message.type === "viewer_pair_address") {
+            if (!rateAllowed(`pair-address:${ip}`, 20)) {
+              ws.close(1008, "Too many pairing attempts.");
+              return;
+            }
+            const authorization = typeof message.token === "string" ? viewerTokens.get(message.token) : null;
+            if (!authorization || authorization.expiresAt <= Date.now()) {
+              if (authorization) viewerTokens.delete(message.token);
+              ws.send(JSON.stringify({ type: "error", message: "Address authorization expired. Try again." }));
+              return;
+            }
+            viewerTokens.delete(message.token);
+            connectViewer(authorization.deviceId);
             return;
           }
           ws.close(1008, "Unknown connection role.");
@@ -512,6 +662,29 @@ function createApp(options = {}) {
           if (viewer && viewer.readyState === WebSocket.OPEN) {
             viewer.send(JSON.stringify({ type: "sharing_stopped" }));
           }
+        }
+        if (role === "device" && message.type === "access_settings") {
+          const device = state.devices[deviceId];
+          if (!device || message.permanentAddressCode !== device.permanentAddressCode ||
+              (message.accessPassword !== null &&
+                  message.accessPassword !== "" &&
+                  !validAccessPassword(message.accessPassword))) {
+            ws.send(JSON.stringify({
+              type: "access_settings_updated",
+              success: false,
+              message: "Use the assigned address code and a password of 8 to 128 characters, or leave it empty to remove.",
+            }));
+            return;
+          }
+          device.accessPasswordHash = message.accessPassword
+            ? await hashAccessPassword(message.accessPassword)
+            : null;
+          persistState();
+          ws.send(JSON.stringify({
+            type: "access_settings_updated",
+            success: true,
+            accessPasswordSet: Boolean(device.accessPasswordHash),
+          }));
         }
       } catch (error) {
         console.error("WebSocket message failed:", error.message);
@@ -551,6 +724,9 @@ function createApp(options = {}) {
       }
     }
     for (const [id, expiresAt] of sessions) if (expiresAt <= now) sessions.delete(id);
+    for (const [token, authorization] of viewerTokens) {
+      if (authorization.expiresAt <= now) viewerTokens.delete(token);
+    }
     for (const [key, record] of rateLimits) {
       if (now - record.startedAt >= RATE_WINDOW_MS) rateLimits.delete(key);
     }
