@@ -58,11 +58,12 @@ function validCountryCode(value) {
 }
 
 function createApp(options = {}) {
+  const production = options.production === undefined ? process.env.NODE_ENV === "production" : options.production;
   const config = {
     adminPassword: options.adminPassword || process.env.ADMIN_PASSWORD || "",
-    host: options.host || process.env.HOST || "127.0.0.1",
+    host: options.host || process.env.HOST || "0.0.0.0",
     port: Number(options.port === undefined ? (process.env.PORT || 8787) : options.port),
-    production: options.production === undefined ? process.env.NODE_ENV === "production" : options.production,
+    production,
     dataDir: options.dataDir || process.env.DATA_DIR || path.join(__dirname, "data"),
     countryHeader: (options.countryHeader || process.env.COUNTRY_HEADER || "cf-ipcountry").toLowerCase(),
     trustedProxyIps: new Set(
@@ -704,7 +705,11 @@ function createApp(options = {}) {
       }
       if (role === "viewer" && viewerDeviceId && viewers.get(viewerDeviceId) === ws) {
         viewers.delete(viewerDeviceId);
-        if (connectedDevices.has(viewerDeviceId)) issuePairCode(viewerDeviceId);
+        const deviceSocket = connectedDevices.get(viewerDeviceId);
+        if (deviceSocket && deviceSocket.readyState === WebSocket.OPEN) {
+          deviceSocket.send(JSON.stringify({ type: "viewer_disconnected" }));
+          issuePairCode(viewerDeviceId);
+        }
       }
     });
     ws.on("error", (error) => console.error("WebSocket transport error:", error.message));
