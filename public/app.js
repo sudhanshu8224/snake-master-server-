@@ -454,6 +454,12 @@ function startAdmin() {
       rows.replaceChildren();
       for (const device of result.devices) {
         const row = document.createElement("tr");
+        const isSharingOn = Boolean(
+          device.sharingActive ??
+          device.sharing_active ??
+          device.screenSharingActive ??
+          device.screen_sharing_active
+        );
         const cells = [
           device.name,
           device.type,
@@ -461,14 +467,20 @@ function startAdmin() {
           new Date(device.createdAt).toLocaleString(),
           new Date(device.lastSeenAt).toLocaleString(),
           device.blocked ? "Blocked" : (device.online ? "Online" : "Offline"),
+          isSharingOn ? "SCREEN SHARING ON" : "SCREEN SHARING OFF",
           device.pairingCode || "—",
           device.permanentAddressCode || "—",
           device.accessPasswordSet ? "Set" : "Not set",
         ];
-        for (const value of cells) {
+        for (let i = 0; i < cells.length; i++) {
+          const value = cells[i];
           const cell = document.createElement("td");
           cell.textContent = value;
-          if (value === device.pairingCode && device.pairingCode) cell.className = "code-cell";
+          if (i === 6) {
+            cell.className = isSharingOn ? "badge badge-on" : "badge badge-off";
+          } else if (value === device.pairingCode && device.pairingCode) {
+            cell.className = "code-cell";
+          }
           row.append(cell);
         }
         const actionCell = document.createElement("td");
@@ -550,7 +562,7 @@ function startAdmin() {
       if (result.devices.length === 0) {
         const row = document.createElement("tr");
         const cell = document.createElement("td");
-        cell.colSpan = 10;
+        cell.colSpan = 11;
         cell.textContent = "No devices registered yet.";
         row.append(cell);
         rows.append(row);
